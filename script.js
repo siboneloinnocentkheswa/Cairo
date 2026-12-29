@@ -697,7 +697,8 @@
         compactMode: Boolean(saved.compactMode),
         memoryEnabled: saved.memoryEnabled !== false,
         apiEndpoint: typeof saved.apiEndpoint === 'string' ? saved.apiEndpoint.trim().slice(0, 300) : '',
-        onlineMode: saved.onlineMode !== false
+        onlineMode: saved.onlineMode !== false,
+        preferredProvider: (saved.preferredProvider === 'groq' || saved.preferredProvider === 'gemini') ? saved.preferredProvider : 'auto'
       };
       this.apply();
     },
@@ -729,6 +730,12 @@
       if (!clean) return null;
       const item = { id: Utils.generateId('mem'), text: clean, category, createdAt: new Date().toISOString() };
       this.items.unshift(item); this.save(); return item;
+    },
+    update(id, newText) {
+      const clean = String(newText || '').trim().slice(0, 200);
+      const item = this.items.find((m) => m.id === id);
+      if (!item || !clean) return false;
+      item.text = clean; item.updatedAt = new Date().toISOString(); this.save(); return true;
     },
     remove(id) { this.items = this.items.filter((m) => m.id !== id); this.save(); },
     removeByIndex(oneBased) {
@@ -762,12 +769,14 @@
     },
     getActive() { return this.list.find((c) => c.id === this.activeId) || null; },
     getById(id) { return this.list.find((c) => c.id === id) || null; },
-    addMessage(convoId, role, content, action = null, followUps = null) {
+    addMessage(convoId, role, content, action = null, followUps = null, meta = null) {
       const convo = this.getById(convoId);
       if (!convo) return null;
       const msg = { id: Utils.generateId('msg'), role, content: String(content), timestamp: new Date().toISOString() };
       if (action) msg.action = action;
       if (Array.isArray(followUps) && followUps.length) msg.followUps = followUps;
+      if (meta && Array.isArray(meta.attachments) && meta.attachments.length) msg.attachments = meta.attachments;
+      if (meta && meta.provider) msg.provider = meta.provider;
       convo.messages.push(msg);
       convo.updatedAt = msg.timestamp;
       if (role === 'user' && convo.messages.length === 1 && convo.title === 'New chat') {
@@ -820,7 +829,8 @@
         .trim();
     },
 
-    isLocalOnlyCommand(raw) {
+    isLocalOnlyCommand(raw, hasImages = false) {
+      if (hasImages) return false;
       const n = this.normalize(raw);
       return /\b(battery|charge|charging|power level|how much juice)\b/.test(n) ||
         /^(?:please\s+)?remember(?:\s+that)?\s+/.test(n) ||
@@ -830,21 +840,55 @@
         /\b(flip a coin|coin flip|heads or tails|toss a coin|roll a dice|roll a die|dice roll|roll dice)\b/.test(n);
     },
 
-    async respond(userText, conversation) {
-      if (this.providerAdapter && !this.isLocalOnlyCommand(userText)) {
+    getRecentAssistantReply(conversation) {
+      const msgs = conversation?.messages || [];
+      for (let i = msgs.length - 1; i >= 0; i -= 1) {
+        if (msgs[i].role === 'assistant') return msgs[i].content;
+      }
+      return '';
+    },
+
+    recallPastChats(query, currentConvoId) {
+      const stop = new Set(['remember', 'about', 'talking', 'talked', 'chat', 'when', 'what', 'did', 'that', 'last', 'time', 'we', 'the', 'a', 'an', 'earlier', 'conversation', 'past']);
+      const terms = this.normalize(query).split(' ').filter((w) => w.length >= 2 && !stop.has(w));
+      if (!terms.length) return [];
+      return Conversations.list
+        .filter((c) => c.id !== currentConvoId && c.messages.length)
+        .map((c) => {
+          const hay = `${c.title} ${c.messages.map((m) => m.content).join(' ')}`.toLowerCase();
+          const score = terms.reduce((sum, t) => sum + (hay.includes(t) ? 1 : 0), 0);
+          return { convo: c, score };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || new Date(b.convo.updatedAt) - new Date(a.convo.updatedAt))
+        .slice(0, 3);
+    },
+
+    async respond(userText, conversation, images = []) {
+      const hasImages = Array.isArray(images) && images.length > 0;
+      if (this.providerAdapter && !this.isLocalOnlyCommand(userText, hasImages)) {
         try {
           const res = await this.providerAdapter.sendMessage({
             input: userText,
             history: conversation ? conversation.messages : [],
             preferences: Preferences.data,
-            memory: Preferences.data.memoryEnabled ? MemoryStore.items : []
+            memory: Preferences.data.memoryEnabled ? MemoryStore.items : [],
+            images
           });
           if (res && (typeof res === 'string' ? res.trim() : (res.text && res.text.trim()))) {
             return typeof res === 'string' ? { text: res.trim() } : res;
           }
+          if (hasImages) {
+            return { text: "Image analysis isn't available right now — check your AI Connection in Settings and make sure you're online." };
+          }
         } catch (err) {
           console.warn('[Cairo LiveProvider fallback]', err?.message || err);
+          if (hasImages) {
+            return { text: err?.message ? `Couldn't analyze that image right now: ${err.message}` : "Couldn't analyze that image right now — please check your connection and try again." };
+          }
         }
+      } else if (hasImages) {
+        return { text: "Image analysis requires an active online AI Connection in Settings." };
       }
 
       await new Promise((resolve) => window.setTimeout(resolve, 320));
@@ -1179,7 +1223,7 @@
       }
       if (/\b(thank you|thanks|appreciate it)\b/.test(norm)) return { text: Utils.pick(['Anytime!', 'No problem at all.', 'Glad to help.'], 'thx') };
       if (/\b(bye|goodbye|see ya|cya|later|good night|goodnight|gn)\b/.test(norm)) return { text: Utils.pick([`Catch you later${name}!`, `Take care${name}.`, 'See you soon!'], 'bye') };
-      if (/\b(who are you|what's your name|your name)\b/.test(norm)) {
+      if (/\b(who are you|who'?s cairo|who is cairo|what's your name|your name)\b/.test(norm)) {
         ctx.lastTopic = 'studio';
         return {
           text: `I'm Cairo, built by ${Config.studio} on the ${Config.platform} platform. Still growing, already handy for quick math, conversions, battery checks, dates, notes, and chat.`,
@@ -1203,6 +1247,26 @@
       }
       if (/\b(bored|nothing much|chilling|just vibing)\b/.test(norm)) {
         return { text: Utils.pick([`Fair enough — want a quick joke, a riddle, or a coin flip?`, `Sometimes a chill day is the best kind.`], 'bored'), followUps: ['Tell me a joke', 'Give me a riddle'] };
+      }
+
+      // 16b. Last-reply & cross-chat offline recall
+      if (/\b(what did you (just )?say|translate that|in english|what does that mean)\b/.test(bodyNorm)) {
+        const prev = this.getRecentAssistantReply(conversation);
+        return {
+          text: prev
+            ? `Last thing I said was: "${Utils.truncate(prev, 260)}"`
+            : `I don't see an earlier reply in this chat yet.`
+        };
+      }
+      if (/\b(remember (when|the time)|we talked about|past chat|earlier conversation)\b/.test(bodyNorm)) {
+        const hits = this.recallPastChats(body, conversation?.id);
+        if (hits.length) {
+          const lines = hits.map(({ convo }) => {
+            const snippet = Utils.truncate(convo.messages[convo.messages.length - 1]?.content || '', 80);
+            return `• ${convo.title} (${Utils.formatDateTime(convo.updatedAt)}): ${snippet}`;
+          });
+          return { text: `Found these saved chats:\n${lines.join('\n')}` };
+        }
       }
 
       // 17. Clean, non-repeating honest fallback
@@ -1310,7 +1374,22 @@
         }
 
         const wrap = document.createElement('div'); wrap.className = 'msg-bubble-wrap';
-        const bubble = document.createElement('div'); bubble.className = 'msg-bubble'; bubble.textContent = msg.content;
+        if (msg.role === 'user' && Array.isArray(msg.attachments) && msg.attachments.length) {
+          const attGrid = document.createElement('div'); attGrid.className = 'msg-attachments';
+          msg.attachments.forEach((att) => {
+            if (!att || !att.previewUrl) return;
+            const img = document.createElement('img');
+            img.className = 'msg-attach-img';
+            img.src = att.previewUrl;
+            img.alt = att.name || 'Attached image';
+            attGrid.appendChild(img);
+          });
+          if (attGrid.childNodes.length) wrap.appendChild(attGrid);
+        }
+        const bubble = document.createElement('div');
+        bubble.className = msg.role === 'assistant' ? 'msg-bubble is-md' : 'msg-bubble';
+        if (msg.role === 'assistant') MarkdownRenderer.render(bubble, msg.content);
+        else bubble.textContent = msg.content;
         wrap.appendChild(bubble);
 
         const actions = document.createElement('div'); actions.className = 'msg-actions';
@@ -1401,9 +1480,17 @@
       MemoryStore.items.forEach((mem) => {
         const row = document.createElement('div'); row.className = 'memory-item';
         const span = document.createElement('span'); span.textContent = mem.text;
+        const memActions = document.createElement('div'); memActions.className = 'memory-item-actions';
+        const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'text-link-btn'; edit.textContent = 'Edit';
+        edit.addEventListener('click', () => {
+          Modal.prompt({ title: 'Edit memory', label: 'Note', initialValue: mem.text, confirmLabel: 'Save', onSubmit: (val) => {
+            if (MemoryStore.update(mem.id, val)) { this.renderMemory(); Toast.show('Memory updated.'); }
+          }});
+        });
         const del = document.createElement('button'); del.type = 'button'; del.className = 'text-link-btn'; del.style.color = 'var(--danger)'; del.textContent = 'Remove';
         del.addEventListener('click', () => { MemoryStore.remove(mem.id); this.renderMemory(); Toast.show('Removed.'); });
-        row.appendChild(span); row.appendChild(del); container.appendChild(row);
+        memActions.append(edit, del);
+        row.appendChild(span); row.appendChild(memActions); container.appendChild(row);
       });
     },
 
@@ -1417,6 +1504,8 @@
       if (onlineEl) onlineEl.checked = Preferences.data.onlineMode !== false;
       const endpointEl = document.getElementById('setting-api-endpoint');
       if (endpointEl) endpointEl.value = Preferences.data.apiEndpoint || '';
+      const providerEl = document.getElementById('setting-preferred-provider');
+      if (providerEl) providerEl.value = Preferences.data.preferredProvider || 'auto';
       const statusEl = document.getElementById('api-status-label');
       if (statusEl) {
         statusEl.textContent = Preferences.data.apiEndpoint
@@ -1445,16 +1534,19 @@
 
     async handleSend(rawText, source = 'chat') {
       const errorEl = document.getElementById(source === 'home' ? 'home-input-error' : 'chat-input-error');
-      const text = String(rawText || '').trim();
-      if (!text) { if (errorEl) { errorEl.textContent = 'Type a message first.'; errorEl.hidden = false; } return; }
+      const attachments = AttachmentManager.take(source);
+      const raw = String(rawText || '').trim();
+      const text = raw || (attachments.length ? 'What do you see in this image?' : '');
+      if (!text) { if (errorEl) { errorEl.textContent = 'Type a message or attach an image first.'; errorEl.hidden = false; } return; }
       if (text.length > Config.maxMessageLength) { if (errorEl) { errorEl.textContent = `Max ${Config.maxMessageLength} characters.`; errorEl.hidden = false; } return; }
       if (this.isSending) return;
       if (errorEl) errorEl.hidden = true;
 
       this.isSending = true;
       let convo = source === 'home' ? null : Conversations.getActive();
-      if (!convo) convo = Conversations.create(text);
-      Conversations.addMessage(convo.id, 'user', text);
+      if (!convo) convo = Conversations.create(raw || (attachments.length ? 'Image chat' : text));
+      const storedAtts = attachments.map((a) => ({ name: a.name, mimeType: a.mimeType, previewUrl: a.thumbUrl }));
+      Conversations.addMessage(convo.id, 'user', text, null, null, storedAtts.length ? { attachments: storedAtts } : null);
 
       if (source === 'home') {
         const hi = document.getElementById('home-input');
@@ -1473,9 +1565,10 @@
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
 
       try {
-        const reply = await CairoEngine.respond(text, convo);
-        Conversations.save(); // persist context updates (lastTopic, lastResult)
-        Conversations.addMessage(convo.id, 'assistant', reply.text, reply.action || null, reply.followUps || null);
+        const sendImages = attachments.map((a) => ({ mimeType: a.mimeType, data: a.base64 }));
+        const reply = await CairoEngine.respond(text, convo, sendImages);
+        Conversations.save();
+        Conversations.addMessage(convo.id, 'assistant', reply.text, reply.action || null, reply.followUps || null, reply.provider ? { provider: reply.provider } : null);
       } catch (err) {
         console.error('[CairoEngine]', err);
         Conversations.addMessage(convo.id, 'assistant', 'Hit a small snag locally — mind trying that again?');
@@ -1920,6 +2013,7 @@
         const name = (document.getElementById('setting-display-name')?.value || '').trim().slice(0, 40);
         Preferences.update({ displayName: name }); Views.renderHomeGreeting(); Toast.show(name ? `Saved as ${name}.` : 'Name cleared.');
       });
+      document.getElementById('setting-preferred-provider')?.addEventListener('change', (e) => Preferences.update({ preferredProvider: e.target.value }));
       document.getElementById('pref-online-mode')?.addEventListener('change', (e) => {
         Preferences.update({ onlineMode: e.target.checked });
         Views.renderSettings();
@@ -2121,12 +2215,291 @@
     }
   };
 
+  /* ------------------------------------------------------------------------
+   * MarkdownRenderer — Safe DOM-only Markdown parser (Zero innerHTML XSS)
+   * --------------------------------------------------------------------- */
+  const MarkdownRenderer = {
+    appendInline(parent, text) {
+      const tokenRe = /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
+      let lastIndex = 0;
+      let m;
+      while ((m = tokenRe.exec(text)) !== null) {
+        if (m.index > lastIndex) {
+          parent.appendChild(document.createTextNode(text.slice(lastIndex, m.index)));
+        }
+        const tok = m[0];
+        if (tok.startsWith('`') && tok.endsWith('`')) {
+          const code = document.createElement('code');
+          code.textContent = tok.slice(1, -1);
+          parent.appendChild(code);
+        } else if ((tok.startsWith('**') && tok.endsWith('**')) || (tok.startsWith('__') && tok.endsWith('__'))) {
+          const strong = document.createElement('strong');
+          strong.textContent = tok.slice(2, -2);
+          parent.appendChild(strong);
+        } else if ((tok.startsWith('*') && tok.endsWith('*')) || (tok.startsWith('_') && tok.endsWith('_'))) {
+          const em = document.createElement('em');
+          em.textContent = tok.slice(1, -1);
+          parent.appendChild(em);
+        } else if (m[2] && m[3]) {
+          const a = document.createElement('a');
+          a.textContent = m[2];
+          a.href = m[3];
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          parent.appendChild(a);
+        }
+        lastIndex = tokenRe.lastIndex;
+      }
+      if (lastIndex < text.length) {
+        parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+      }
+    },
+
+    render(container, rawText) {
+      container.innerHTML = '';
+      const text = String(rawText || '').replace(/\r\n/g, '\n');
+      const lines = text.split('\n');
+      let i = 0;
+
+      while (i < lines.length) {
+        const line = lines[i];
+
+        // Fenced code block ```lang
+        if (/^```/.test(line.trim())) {
+          const lang = line.trim().slice(3).trim() || 'code';
+          const codeLines = [];
+          i += 1;
+          while (i < lines.length && !/^```/.test(lines[i].trim())) {
+            codeLines.push(lines[i]);
+            i += 1;
+          }
+          i += 1;
+          const wrap = document.createElement('div'); wrap.className = 'md-code-block';
+          const head = document.createElement('div'); head.className = 'md-code-head';
+          const langEl = document.createElement('span'); langEl.textContent = lang;
+          const copyBtn = document.createElement('button'); copyBtn.type = 'button'; copyBtn.className = 'md-code-copy'; copyBtn.textContent = 'Copy';
+          const codeContent = codeLines.join('\n');
+          copyBtn.addEventListener('click', async () => {
+            const ok = await Utils.copyText(codeContent);
+            Toast.show(ok ? 'Code copied.' : 'Copy failed.', ok ? 'info' : 'error');
+          });
+          head.append(langEl, copyBtn);
+          const pre = document.createElement('pre');
+          const codeEl = document.createElement('code'); codeEl.textContent = codeContent;
+          pre.appendChild(codeEl);
+          wrap.append(head, pre);
+          container.appendChild(wrap);
+          continue;
+        }
+
+        // Horizontal rule
+        if (/^\s*([-*_]){3,}\s*$/.test(line)) {
+          container.appendChild(document.createElement('hr'));
+          i += 1;
+          continue;
+        }
+
+        // Heading
+        const hMatch = line.match(/^(#{1,3})\s+(.+)$/);
+        if (hMatch) {
+          const h = document.createElement(`h${hMatch[1].length}`);
+          this.appendInline(h, hMatch[2].trim());
+          container.appendChild(h);
+          i += 1;
+          continue;
+        }
+
+        // Blockquote
+        if (/^>\s?/.test(line)) {
+          const bq = document.createElement('blockquote');
+          const qLines = [];
+          while (i < lines.length && /^>\s?/.test(lines[i])) {
+            qLines.push(lines[i].replace(/^>\s?/, ''));
+            i += 1;
+          }
+          qLines.forEach((ql, idx) => {
+            if (idx > 0) bq.appendChild(document.createElement('br'));
+            this.appendInline(bq, ql);
+          });
+          container.appendChild(bq);
+          continue;
+        }
+
+        // Unordered list
+        if (/^\s*[-*•]\s+/.test(line)) {
+          const ul = document.createElement('ul');
+          while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+            const li = document.createElement('li');
+            this.appendInline(li, lines[i].replace(/^\s*[-*•]\s+/, ''));
+            ul.appendChild(li);
+            i += 1;
+          }
+          container.appendChild(ul);
+          continue;
+        }
+
+        // Ordered list
+        if (/^\s*\d+\.\s+/.test(line)) {
+          const ol = document.createElement('ol');
+          while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+            const li = document.createElement('li');
+            this.appendInline(li, lines[i].replace(/^\s*\d+\.\s+/, ''));
+            ol.appendChild(li);
+            i += 1;
+          }
+          container.appendChild(ol);
+          continue;
+        }
+
+        // Blank line
+        if (!line.trim()) {
+          i += 1;
+          continue;
+        }
+
+        // Paragraph
+        const p = document.createElement('p');
+        const pLines = [];
+        while (i < lines.length && lines[i].trim() && !/^```/.test(lines[i].trim()) && !/^(#{1,3})\s+/.test(lines[i]) && !/^\s*[-*•]\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i]) && !/^>\s?/.test(lines[i])) {
+          pLines.push(lines[i]);
+          i += 1;
+        }
+        pLines.forEach((pl, idx) => {
+          if (idx > 0) p.appendChild(document.createElement('br'));
+          this.appendInline(p, pl);
+        });
+        container.appendChild(p);
+      }
+    }
+  };
+
+  /* ------------------------------------------------------------------------
+   * AttachmentManager — Image validation, resize & compression for Vision
+   * --------------------------------------------------------------------- */
+  const AttachmentManager = {
+    ALLOWED: new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']),
+    MAX_COUNT: 3,
+    MAX_RAW_BYTES: 12 * 1024 * 1024,
+    MAX_EDGE: 1280,
+    THUMB_EDGE: 240,
+    queues: { home: [], chat: [] },
+
+    init() {
+      [
+        ['home', 'home-attach-btn', 'home-file-input'],
+        ['chat', 'chat-attach-btn', 'chat-file-input']
+      ].forEach(([source, btnId, inputId]) => {
+        const btn = document.getElementById(btnId);
+        const fileInput = document.getElementById(inputId);
+        btn?.addEventListener('click', () => fileInput?.click());
+        fileInput?.addEventListener('change', async (e) => {
+          const files = Array.from(e.target.files || []);
+          e.target.value = '';
+          if (!files.length) return;
+          await this.addFiles(source, files);
+        });
+      });
+    },
+
+    async compressImage(file, maxEdge, quality) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read file.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Invalid image file.'));
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxEdge || height > maxEdge) {
+              if (width >= height) { height = Math.round((height * maxEdge) / width); width = maxEdge; }
+              else { width = Math.round((width * maxEdge) / height); height = maxEdge; }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width; canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            resolve(dataUrl);
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    },
+
+    async addFiles(source, files) {
+      const q = this.queues[source];
+      for (const file of files) {
+        if (q.length >= this.MAX_COUNT) {
+          Toast.show(`Maximum ${this.MAX_COUNT} images per message.`, 'error');
+          break;
+        }
+        if (!this.ALLOWED.has(file.type)) {
+          Toast.show(`Unsupported format (${file.name}). Use JPEG, PNG, WebP, or GIF.`, 'error');
+          continue;
+        }
+        if (file.size > this.MAX_RAW_BYTES) {
+          Toast.show(`"${file.name}" is too large (max 12 MB).`, 'error');
+          continue;
+        }
+        try {
+          const fullDataUrl = await this.compressImage(file, this.MAX_EDGE, 0.82);
+          const thumbUrl = await this.compressImage(file, this.THUMB_EDGE, 0.65);
+          const base64 = fullDataUrl.split(',')[1] || '';
+          q.push({
+            id: Utils.generateId('att'),
+            name: file.name,
+            mimeType: 'image/jpeg',
+            base64,
+            thumbUrl
+          });
+        } catch (err) {
+          Toast.show(err.message || 'Could not attach image.', 'error');
+        }
+      }
+      this.render(source);
+    },
+
+    render(source) {
+      const strip = document.getElementById(`${source}-attach-preview`);
+      if (!strip) return;
+      const q = this.queues[source];
+      strip.innerHTML = '';
+      strip.hidden = q.length === 0;
+      q.forEach((att) => {
+        const card = document.createElement('div'); card.className = 'attach-thumb';
+        const img = document.createElement('img'); img.src = att.thumbUrl; img.alt = att.name;
+        const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'attach-remove-btn';
+        rm.setAttribute('aria-label', `Remove ${att.name}`); rm.textContent = '×';
+        rm.addEventListener('click', () => {
+          this.queues[source] = this.queues[source].filter((x) => x.id !== att.id);
+          this.render(source);
+        });
+        card.append(img, rm);
+        strip.appendChild(card);
+      });
+    },
+
+    take(source) {
+      const items = [...(this.queues[source] || [])];
+      this.queues[source] = [];
+      this.render(source);
+      return items;
+    }
+  };
+
   const LiveProvider = {
     cleanUrl(raw) {
       const val = String(raw || '').trim().replace(/\/+$/, '');
       if (!val) return '';
       if (!/^https?:\/\//i.test(val)) return 'https://' + val;
       return val;
+    },
+    inferResponseStyle(input) {
+      const s = String(input || '').trim().toLowerCase();
+      const structured = /\b(tactic|tactics|formation|strategy|build|setup|code|debug|fix|compare|plan|guide|explain|step|steps|how to|sql|js|javascript|html|css|react|python|research|analyze|analyse)\b/.test(s);
+      if (structured || s.length > 180) return 'structured';
+      return 'concise';
     },
     async test(url) {
       const target = this.cleanUrl(url);
@@ -2139,7 +2512,10 @@
         if (!res.ok) return { ok: false, message: `Server returned HTTP ${res.status}.` };
         const data = await res.json().catch(() => ({}));
         if (data && data.ok) {
-          return { ok: true, message: 'Connected — live responses are ready.' };
+          const active = [];
+          if (data.providers?.groq) active.push('Groq');
+          if (data.providers?.gemini) active.push('Gemini');
+          return { ok: true, message: active.length ? `Connected (${active.join(' + ')}) — live responses ready.` : 'Connected, but no provider keys are active.' };
         }
         return { ok: false, message: 'Endpoint responded, but health check did not match.' };
       } catch (err) {
@@ -2149,30 +2525,42 @@
     },
     createAdapter() {
       return {
-        async sendMessage({ input, history, preferences }) {
+        async sendMessage({ input, history, memory, preferences, images }) {
           if (!preferences?.onlineMode) return null;
           const endpoint = LiveProvider.cleanUrl(preferences.apiEndpoint);
           if (!endpoint) return null;
           if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
 
+          const cleanHistory = Array.isArray(history)
+            ? history.slice(-16).map((m) => ({ role: m.role, content: String(m.content || m.text || '') }))
+            : [];
+          const cleanMemory = Array.isArray(memory)
+            ? memory.slice(0, 30).map((m) => (typeof m === 'string' ? m : m?.text)).filter(Boolean)
+            : [];
+          const payload = {
+            input,
+            responseStyle: LiveProvider.inferResponseStyle(input),
+            preferredProvider: preferences.preferredProvider || 'auto',
+            history: cleanHistory,
+            memory: cleanMemory,
+            preferences: { displayName: preferences.displayName || '' },
+            images: Array.isArray(images) ? images : []
+          };
+
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 18000);
+          const timer = setTimeout(() => ctrl.abort(), images?.length ? 28000 : 18000);
           try {
             const res = await fetch(endpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                input,
-                history: Array.isArray(history) ? history.slice(-12) : [],
-                preferences: { displayName: preferences.displayName || '' }
-              }),
+              body: JSON.stringify(payload),
               signal: ctrl.signal
             });
             clearTimeout(timer);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
             if (!data?.text) throw new Error('Empty response');
-            return { text: data.text };
+            return { text: data.text, provider: data.provider || null };
           } catch (err) {
             clearTimeout(timer);
             throw err;
@@ -2185,7 +2573,7 @@
   const App = {
     init() {
       ErrorHandler.init(); Modal.init(); Preferences.load(); MemoryStore.load(); Conversations.load();
-      Navigation.init(); NetworkStatus.init(); ToolsController.init(); SettingsController.init(); VoiceInput.init();
+      Navigation.init(); NetworkStatus.init(); ToolsController.init(); SettingsController.init(); VoiceInput.init(); AttachmentManager.init();
 
       document.getElementById('sidebar-new-chat-btn')?.addEventListener('click', () => { Views.startNewChat(); Navigation.closeSidebar(); });
       document.getElementById('topbar-new-chat-btn')?.addEventListener('click', () => Views.startNewChat());
