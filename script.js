@@ -160,14 +160,74 @@
    * 4. Toast, Modal & NetworkStatus
    * --------------------------------------------------------------------- */
   const Toast = {
-    show(message, type = 'info') {
+    show(message, type = 'info', action = null) {
       const region = document.getElementById('toast-region');
       if (!region) return;
       const el = document.createElement('div');
       el.className = `toast${type === 'error' ? ' is-error' : ''}`;
       el.textContent = message;
+      if (action && action.label && typeof action.onClick === 'function') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'toast-action-btn';
+        btn.textContent = action.label;
+        btn.addEventListener('click', () => { action.onClick(); el.remove(); });
+        el.appendChild(btn);
+      }
       region.appendChild(el);
-      window.setTimeout(() => el.remove(), 2800);
+      window.setTimeout(() => el.remove(), action ? 4800 : 2800);
+    }
+  };
+
+  const Lightbox = {
+    overlay: null, img: null,
+    init() {
+      this.overlay = document.getElementById('lightbox-overlay');
+      this.img = document.getElementById('lightbox-img');
+      document.getElementById('lightbox-close-btn')?.addEventListener('click', () => this.close());
+      this.overlay?.addEventListener('click', (e) => { if (e.target === this.overlay) this.close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.overlay && !this.overlay.hidden) this.close(); });
+    },
+    open(src, alt = 'Image preview') {
+      if (!this.overlay || !this.img || !src) return;
+      this.img.src = src;
+      this.img.alt = alt;
+      this.overlay.hidden = false;
+      this.overlay.setAttribute('aria-hidden', 'false');
+    },
+    close() {
+      if (!this.overlay) return;
+      this.overlay.hidden = true;
+      this.overlay.setAttribute('aria-hidden', 'true');
+      if (this.img) this.img.src = '';
+    }
+  };
+
+  const SpeechOut = {
+    activeBtn: null,
+    supported() { return typeof window !== 'undefined' && 'speechSynthesis' in window; },
+    stop() {
+      if (this.supported()) window.speechSynthesis.cancel();
+      if (this.activeBtn) {
+        this.activeBtn.classList.remove('is-active');
+        this.activeBtn.textContent = 'Listen';
+        this.activeBtn = null;
+      }
+    },
+    toggle(text, btn) {
+      if (!this.supported()) { Toast.show('Read aloud is not supported in this browser.', 'error'); return; }
+      if (this.activeBtn === btn) { this.stop(); return; }
+      this.stop();
+      const plain = String(text || '').replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_`#>]/g, '').trim();
+      if (!plain) return;
+      const utt = new SpeechSynthesisUtterance(plain);
+      utt.rate = 1.02;
+      utt.onend = () => this.stop();
+      utt.onerror = () => this.stop();
+      this.activeBtn = btn;
+      btn.classList.add('is-active');
+      btn.textContent = 'Stop';
+      window.speechSynthesis.speak(utt);
     }
   };
 
@@ -324,7 +384,29 @@
 
     write(key, value) {
       if (!this.isAvailable()) return false;
-      try { window.localStorage.setItem(key, JSON.stringify(value)); return true; } catch (_) {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(value));
+        return true;
+      } catch (_) {
+        if (key === Config.storageKeys.conversations && Array.isArray(value)) {
+          let pruned = false;
+          for (let i = value.length - 1; i >= 0; i--) {
+            const msgs = value[i]?.messages;
+            if (!Array.isArray(msgs)) continue;
+            for (const m of msgs) {
+              if (Array.isArray(m.attachments) && m.attachments.some((a) => a && a.previewUrl)) {
+                m.attachments = m.attachments.map((a) => ({ name: a?.name || 'image', mimeType: a?.mimeType || 'image/jpeg' }));
+                pruned = true;
+              }
+            }
+            if (pruned) {
+              try {
+                window.localStorage.setItem(key, JSON.stringify(value));
+                return true;
+              } catch (__) { /* keep pruning older */ }
+            }
+          }
+        }
         Toast.show('Storage is full or unavailable.', 'error');
         return false;
       }
@@ -756,15 +838,38 @@
           id: c.id, title: c.title || 'New chat',
           createdAt: c.createdAt || new Date().toISOString(),
           updatedAt: c.updatedAt || c.createdAt || new Date().toISOString(),
+          titleLocked: Boolean(c.titleLocked),
+          autoTitled: Boolean(c.autoTitled),
+          pinned: Boolean(c.pinned),
           context: c.context && typeof c.context === 'object' ? c.context : {},
           messages: c.messages.filter((m) => m && typeof m.id === 'string' && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
         }))
-        .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(b.updatedAt) - new Date(a.updatedAt));
     },
     save() { Storage.write(Config.storageKeys.conversations, this.list); },
+    generateLocalTitle(rawText = '', hasImages = false) {
+      const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return hasImages ? 'Image Question' : 'New chat';
+      const stripped = clean
+        .replace(/^(hey|hi|yo|awe|howzit|hello|bro|bru|my guy|cairo)[\s,!.]*/i, '')
+        .replace(/^(i need to|i want to|i wanna|we need to|we should|can you|could you|please|help me|tell me|show me|give me|let's|lets|i'm trying to|im trying to)\s+/i, '')
+        .replace(/^(start\s+)?(planning|working on)\s+(to\s+)?/i, '')
+        .replace(/[.!?]+$/, '')
+        .trim();
+      const base = stripped.length >= 3 ? stripped : clean.replace(/[.!?]+$/, '').trim();
+      const words = base.split(/\s+/).slice(0, 6);
+      const small = new Set(['a', 'an', 'the', 'of', 'for', 'to', 'in', 'on', 'with', 'and', 'or', 'at', 'by']);
+      const titled = words.map((w, i) => {
+        const lower = w.toLowerCase();
+        if (i > 0 && small.has(lower)) return lower;
+        if (w.length <= 4 && w === w.toUpperCase() && /^[A-Z0-9]+$/.test(w)) return w;
+        return lower.charAt(0).toUpperCase() + lower.slice(1);
+      }).join(' ');
+      return Utils.truncate(titled || (hasImages ? 'Image Question' : 'New chat'), 42);
+    },
     create(firstMessageText = '') {
       const now = new Date().toISOString();
-      const convo = { id: Utils.generateId('chat'), title: firstMessageText ? Utils.truncate(firstMessageText, 42) : 'New chat', createdAt: now, updatedAt: now, context: {}, messages: [] };
+      const convo = { id: Utils.generateId('chat'), title: firstMessageText ? this.generateLocalTitle(firstMessageText) : 'New chat', titleLocked: false, autoTitled: false, createdAt: now, updatedAt: now, context: {}, messages: [] };
       this.list.unshift(convo); this.activeId = convo.id; this.save(); return convo;
     },
     getActive() { return this.list.find((c) => c.id === this.activeId) || null; },
@@ -777,18 +882,73 @@
       if (Array.isArray(followUps) && followUps.length) msg.followUps = followUps;
       if (meta && Array.isArray(meta.attachments) && meta.attachments.length) msg.attachments = meta.attachments;
       if (meta && meta.provider) msg.provider = meta.provider;
+      if (meta && meta.grounded) msg.grounded = true;
+      if (meta && meta.isError) msg.isError = true;
       convo.messages.push(msg);
       convo.updatedAt = msg.timestamp;
       if (role === 'user' && convo.messages.length === 1 && convo.title === 'New chat') {
-        convo.title = Utils.truncate(content, 42);
+        convo.title = this.generateLocalTitle(content, Boolean(meta?.attachments?.length));
       }
-      this.list.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+      this.list.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(b.updatedAt) - new Date(a.updatedAt));
       this.save(); return msg;
     },
     rename(id, newTitle) {
       const convo = this.getById(id);
       if (!convo) return false;
-      convo.title = Utils.truncate(newTitle, 80); convo.updatedAt = new Date().toISOString(); this.save(); return true;
+      convo.title = Utils.truncate(newTitle, 80); convo.titleLocked = true; convo.updatedAt = new Date().toISOString(); this.save(); return true;
+    },
+    applyAutoTitle(id, newTitle) {
+      const convo = this.getById(id);
+      if (!convo || convo.titleLocked) return false;
+      const clean = String(newTitle || '').trim();
+      if (!clean) return false;
+      convo.title = Utils.truncate(clean, 60);
+      convo.autoTitled = true;
+      this.save();
+      return true;
+    },
+    togglePin(id) {
+      const convo = this.getById(id);
+      if (!convo) return false;
+      convo.pinned = !convo.pinned;
+      this.list.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(b.updatedAt) - new Date(a.updatedAt));
+      this.save();
+      return convo.pinned;
+    },
+    removeFrom(convoId, msgId) {
+      const convo = this.getById(convoId);
+      if (!convo) return false;
+      const idx = convo.messages.findIndex((m) => m.id === msgId);
+      if (idx === -1) return false;
+      convo.messages = convo.messages.slice(0, idx);
+      convo.updatedAt = new Date().toISOString();
+      this.save();
+      return true;
+    },
+    findRelated(query, activeId) {
+      const raw = String(query || '').trim().toLowerCase();
+      if (!raw) return [];
+      const recallCue = /\b(earlier|before|yesterday|last chat|other chat|previous|we talked|we discussed|remember when|what were we|my .* chat|that chat|same topic)\b/i.test(raw);
+      const stop = new Set(['the','and','for','that','this','with','what','when','were','have','from','about','your','just','like','into','want','need','help','tell','know','talked','chat','chats','before','earlier','remember','cairo','bro','bru']);
+      const words = raw.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !stop.has(w));
+      const others = this.list.filter((c) => c.id !== activeId && c.messages.length > 0);
+      if (!others.length) return [];
+
+      const scored = others.map((convo) => {
+        const hay = `${convo.title} ${convo.messages.map((m) => m.content).join(' ')}`.toLowerCase();
+        let score = 0;
+        words.forEach((w) => {
+          if (convo.title.toLowerCase().includes(w)) score += 3;
+          else if (hay.includes(w)) score += 1;
+        });
+        return { convo, score };
+      }).filter((x) => x.score > 0 || recallCue);
+
+      scored.sort((a, b) => b.score - a.score || new Date(b.convo.updatedAt) - new Date(a.convo.updatedAt));
+      return scored.slice(0, 3).map(({ convo }) => {
+        const sample = convo.messages.slice(0, 2).map((m) => `${m.role === 'user' ? 'User' : 'Cairo'}: ${m.content.slice(0, 120)}`).join(' | ');
+        return { title: convo.title, date: Utils.formatDateTime(convo.updatedAt), snippet: sample };
+      });
     },
     remove(id) { this.list = this.list.filter((c) => c.id !== id); if (this.activeId === id) this.activeId = null; this.save(); },
     clearAll() { this.list = []; this.activeId = null; this.save(); }
@@ -882,9 +1042,15 @@
             return { text: "Image analysis isn't available right now — check your AI Connection in Settings and make sure you're online." };
           }
         } catch (err) {
-          console.warn('[Cairo LiveProvider fallback]', err?.message || err);
-          if (hasImages) {
-            return { text: err?.message ? `Couldn't analyze that image right now: ${err.message}` : "Couldn't analyze that image right now — please check your connection and try again." };
+          if (err?.name === 'AbortError') {
+            return { text: 'Stopped.', stopped: true };
+          }
+          console.warn('[Cairo LiveProvider error]', err?.message || err);
+          if (Preferences.data?.onlineMode && LiveProvider.cleanUrl(Preferences.data?.apiEndpoint)) {
+            return {
+              text: err?.message ? `Couldn't reach live Cairo right now (${err.message}).` : "Couldn't reach live Cairo right now — check your connection and try again.",
+              isError: true
+            };
           }
         }
       } else if (hasImages) {
@@ -1336,10 +1502,18 @@
       }
       Conversations.list.slice(0, 10).forEach((convo) => {
         const btn = document.createElement('button'); btn.type = 'button';
+        const row = document.createElement('div'); row.className = 'recent-item-row';
         btn.className = `recent-item${Conversations.activeId === convo.id && Navigation.currentView === 'chat' ? ' is-active' : ''}`;
-        btn.textContent = convo.title; btn.title = convo.title;
+        btn.textContent = (convo.pinned ? '📌 ' : '') + convo.title; btn.title = convo.title;
         btn.addEventListener('click', () => { Conversations.activeId = convo.id; Navigation.go('chat'); Navigation.closeSidebar(); this.renderSidebar(); });
-        container.appendChild(btn);
+        const pinBtn = document.createElement('button');
+        pinBtn.type = 'button'; pinBtn.className = `icon-btn pin-btn${convo.pinned ? ' is-pinned' : ''}`;
+        pinBtn.title = convo.pinned ? 'Unpin chat' : 'Pin chat';
+        pinBtn.setAttribute('aria-label', pinBtn.title);
+        pinBtn.textContent = convo.pinned ? '★' : '☆';
+        pinBtn.addEventListener('click', (e) => { e.stopPropagation(); Conversations.togglePin(convo.id); this.renderSidebar(); if (Navigation.currentView === 'history') this.renderHistory(); });
+        row.appendChild(btn); row.appendChild(pinBtn);
+        container.appendChild(row);
       });
     },
 
@@ -1382,27 +1556,63 @@
             img.className = 'msg-attach-img';
             img.src = att.previewUrl;
             img.alt = att.name || 'Attached image';
+            img.classList.add('msg-thumb');
+            img.addEventListener('click', () => Lightbox.open(att.previewUrl, img.alt));
             attGrid.appendChild(img);
           });
           if (attGrid.childNodes.length) wrap.appendChild(attGrid);
         }
-        const bubble = document.createElement('div');
-        bubble.className = msg.role === 'assistant' ? 'msg-bubble is-md' : 'msg-bubble';
-        if (msg.role === 'assistant') MarkdownRenderer.render(bubble, msg.content);
-        else bubble.textContent = msg.content;
-        wrap.appendChild(bubble);
+        const hasText = Boolean(String(msg.content || '').trim());
+        if (hasText || msg.role === 'assistant') {
+          const bubble = document.createElement('div');
+          bubble.className = msg.role === 'assistant' ? 'msg-bubble is-md' : 'msg-bubble';
+          if (msg.role === 'assistant') {
+            if (msg.isError) {
+              const errWrap = document.createElement('div'); errWrap.className = 'msg-error-card';
+              const errText = document.createElement('div'); errText.textContent = msg.content;
+              const retryBtn = document.createElement('button'); retryBtn.type = 'button'; retryBtn.className = 'msg-retry-btn'; retryBtn.textContent = 'Retry';
+              retryBtn.addEventListener('click', () => this.regenerateMessage(convo.id, msg.id));
+              errWrap.appendChild(errText); errWrap.appendChild(retryBtn);
+              bubble.appendChild(errWrap);
+            } else {
+              MarkdownRenderer.render(bubble, msg.content);
+            }
+          } else {
+            bubble.textContent = msg.content;
+          }
+          wrap.appendChild(bubble);
+        }
 
         const actions = document.createElement('div'); actions.className = 'msg-actions';
         if (Preferences.data.showTimestamps) {
           const t = document.createElement('span'); t.textContent = Utils.formatTime(msg.timestamp); actions.appendChild(t);
         }
+        if (msg.role === 'user' && hasText && !(Array.isArray(msg.attachments) && msg.attachments.length)) {
+          const editBtn = document.createElement('button'); editBtn.type = 'button'; editBtn.className = 'msg-meta-btn'; editBtn.textContent = 'Edit';
+          editBtn.addEventListener('click', () => this.editAndResend(convo.id, msg));
+          actions.appendChild(editBtn);
+        }
         if (msg.role === 'assistant') {
+          if (msg.grounded) {
+            const webBadge = document.createElement('span'); webBadge.className = 'web-badge'; webBadge.textContent = '🌐 Web';
+            actions.appendChild(webBadge);
+          }
           const copyBtn = document.createElement('button'); copyBtn.type = 'button'; copyBtn.className = 'msg-action-btn'; copyBtn.textContent = 'Copy';
           copyBtn.addEventListener('click', async () => {
             const ok = await Utils.copyText(msg.content);
             Toast.show(ok ? 'Copied.' : 'Could not copy.', ok ? 'info' : 'error');
           });
           actions.appendChild(copyBtn);
+
+          if (!msg.isError && msg.content) {
+            const listenBtn = document.createElement('button'); listenBtn.type = 'button'; listenBtn.className = 'msg-meta-btn'; listenBtn.textContent = 'Listen';
+            listenBtn.addEventListener('click', () => SpeechOut.toggle(msg.content, listenBtn));
+            actions.appendChild(listenBtn);
+          }
+
+          const regenBtn = document.createElement('button'); regenBtn.type = 'button'; regenBtn.className = 'msg-meta-btn'; regenBtn.textContent = 'Regenerate';
+          regenBtn.addEventListener('click', () => this.regenerateMessage(convo.id, msg.id));
+          actions.appendChild(regenBtn);
 
           if (msg.action && msg.action.tool) {
             const toolBtn = document.createElement('button'); toolBtn.type = 'button'; toolBtn.className = 'msg-action-btn msg-action-pill';
@@ -1426,6 +1636,8 @@
       });
 
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+      const jumpBtn = document.getElementById('scroll-bottom-btn');
+      if (jumpBtn) jumpBtn.hidden = true;
     },
 
     renderHistory() {
@@ -1454,6 +1666,13 @@
         main.appendChild(title); main.appendChild(meta);
         main.addEventListener('click', () => { Conversations.activeId = convo.id; Navigation.go('chat'); this.renderSidebar(); });
         const actions = document.createElement('div'); actions.className = 'history-actions';
+        const pinBtn = document.createElement('button'); pinBtn.type = 'button';
+        pinBtn.className = `icon-btn pin-btn${convo.pinned ? ' is-pinned' : ''}`;
+        pinBtn.title = convo.pinned ? 'Unpin chat' : 'Pin chat';
+        pinBtn.setAttribute('aria-label', pinBtn.title);
+        pinBtn.textContent = convo.pinned ? '★' : '☆';
+        pinBtn.addEventListener('click', () => { Conversations.togglePin(convo.id); this.renderHistory(); this.renderSidebar(); });
+        actions.appendChild(pinBtn);
         const renameBtn = document.createElement('button'); renameBtn.type = 'button'; renameBtn.className = 'icon-btn'; renameBtn.setAttribute('aria-label', `Rename ${convo.title}`);
         renameBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4z"/></svg>';
         renameBtn.addEventListener('click', () => this.promptRename(convo.id));
@@ -1532,19 +1751,99 @@
       }});
     },
 
+    activeController: null,
+
+    setSendButtonStop(isStop) {
+      const btn = document.getElementById('chat-send-btn');
+      if (!btn) return;
+      btn.classList.toggle('is-stop', isStop);
+      btn.setAttribute('aria-label', isStop ? 'Stop generating' : 'Send message');
+      btn.title = isStop ? 'Stop generating' : 'Send';
+      btn.innerHTML = isStop
+        ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
+    },
+
+    stopGenerating() {
+      if (this.activeController) {
+        this.activeController.abort();
+        this.activeController = null;
+      }
+    },
+
+    async editAndResend(convoId, msg) {
+      if (this.isSending) return;
+      Modal.prompt({
+        title: 'Edit message',
+        label: 'Message',
+        initialValue: msg.content,
+        confirmLabel: 'Resend',
+        onSubmit: (val) => {
+          Conversations.removeFrom(convoId, msg.id);
+          this.renderChat();
+          this.handleSend(val, 'chat');
+        }
+      });
+    },
+
+    async regenerateMessage(convoId, assistantMsgId) {
+      if (this.isSending) return;
+      const convo = Conversations.getById(convoId);
+      if (!convo) return;
+      const idx = convo.messages.findIndex((m) => m.id === assistantMsgId);
+      if (idx <= 0) return;
+      const prevUser = convo.messages[idx - 1];
+      if (!prevUser || prevUser.role !== 'user') return;
+      if (!prevUser.content.trim() && Array.isArray(prevUser.attachments) && prevUser.attachments.length) {
+        Toast.show('Re-attach the image to regenerate an image-only message.', 'error');
+        return;
+      }
+      const text = prevUser.content;
+      Conversations.removeFrom(convoId, prevUser.id);
+      this.renderChat();
+      this.handleSend(text, 'chat');
+    },
+
+    async maybeAutoMemory(text) {
+      const clean = String(text || '').trim();
+      if (clean.length < 12 || clean.endsWith('?') || /^(what|when|where|who|why|how|can|could|is|are|do|does|did|will)\b/i.test(clean)) return;
+      if (!Preferences.data?.memoryEnabled) return;
+      if (!Preferences.data?.onlineMode || !LiveProvider.cleanUrl(Preferences.data?.apiEndpoint)) return;
+      const note = await LiveProvider.extractMemory(clean);
+      if (!note) return;
+      const exists = MemoryStore.items.some((m) => m.text.toLowerCase() === note.toLowerCase());
+      if (exists) return;
+      const added = MemoryStore.add(note);
+      if (added) {
+        Toast.show(`Saved to memory: ${note}`, 'info', {
+          label: 'Undo',
+          onClick: () => { MemoryStore.remove(added.id); if (Navigation.currentView === 'settings') this.renderSettings(); }
+        });
+      }
+    },
+
     async handleSend(rawText, source = 'chat') {
+      if (this.isSending) { this.stopGenerating(); return; }
       const errorEl = document.getElementById(source === 'home' ? 'home-input-error' : 'chat-input-error');
       const attachments = AttachmentManager.take(source);
       const raw = String(rawText || '').trim();
-      const text = raw || (attachments.length ? 'What do you see in this image?' : '');
-      if (!text) { if (errorEl) { errorEl.textContent = 'Type a message or attach an image first.'; errorEl.hidden = false; } return; }
-      if (text.length > Config.maxMessageLength) { if (errorEl) { errorEl.textContent = `Max ${Config.maxMessageLength} characters.`; errorEl.hidden = false; } return; }
-      if (this.isSending) return;
+      if (!raw && !attachments.length) {
+        if (errorEl) { errorEl.textContent = 'Type a message or attach an image first.'; errorEl.hidden = false; }
+        return;
+      }
+      if (raw.length > Config.maxMessageLength) {
+        if (errorEl) { errorEl.textContent = `Max ${Config.maxMessageLength} characters.`; errorEl.hidden = false; }
+        return;
+      }
       if (errorEl) errorEl.hidden = true;
 
+      const text = raw;
       this.isSending = true;
+      this.setSendButtonStop(true);
+      this.activeController = new AbortController();
+
       let convo = source === 'home' ? null : Conversations.getActive();
-      if (!convo) convo = Conversations.create(raw || (attachments.length ? 'Image chat' : text));
+      if (!convo) convo = Conversations.create(raw || (attachments.length ? 'Image chat' : ''));
       const storedAtts = attachments.map((a) => ({ name: a.name, mimeType: a.mimeType, previewUrl: a.thumbUrl }));
       Conversations.addMessage(convo.id, 'user', text, null, null, storedAtts.length ? { attachments: storedAtts } : null);
 
@@ -1564,19 +1863,96 @@
       if (indicator) indicator.hidden = false;
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
 
+      let streamRow = null;
+      let streamBubble = null;
       try {
         const sendImages = attachments.map((a) => ({ mimeType: a.mimeType, data: a.base64 }));
-        const reply = await CairoEngine.respond(text, convo, sendImages);
-        Conversations.save();
-        Conversations.addMessage(convo.id, 'assistant', reply.text, reply.action || null, reply.followUps || null, reply.provider ? { provider: reply.provider } : null);
+        const useStream = Boolean(Preferences.data?.onlineMode && LiveProvider.cleanUrl(Preferences.data?.apiEndpoint) && navigator.onLine !== false && !CairoEngine.isLocalOnlyCommand(text, sendImages.length > 0));
+        let reply = null;
+
+        if (useStream) {
+          const relatedChats = Conversations.findRelated(text, convo.id);
+          let streamedText = '';
+          let meta = {};
+          reply = await LiveProvider.streamMessage({
+            input: text,
+            history: convo.messages,
+            memory: Preferences.data.memoryEnabled ? MemoryStore.items : [],
+            relatedChats,
+            preferences: Preferences.data,
+            images: sendImages,
+            signal: this.activeController.signal,
+            onDelta: (chunk) => {
+              if (!streamRow) {
+                if (indicator) indicator.hidden = true;
+                streamRow = document.createElement('div');
+                streamRow.className = 'msg-row is-assistant';
+                const av = document.createElement('span'); av.className = 'avatar-cairo'; av.setAttribute('aria-hidden', 'true');
+                av.innerHTML = '<svg viewBox="0 0 36 28" width="16" height="12" fill="none"><rect x="2" y="10" width="4" height="8" rx="2" fill="currentColor"/><rect x="9" y="5" width="4" height="18" rx="2" fill="currentColor"/><rect x="16" y="2" width="4" height="24" rx="2" fill="currentColor"/><rect x="23" y="6" width="4" height="16" rx="2" fill="currentColor"/><rect x="30" y="10" width="4" height="8" rx="2" fill="currentColor"/></svg>';
+                const w = document.createElement('div'); w.className = 'msg-bubble-wrap';
+                streamBubble = document.createElement('div'); streamBubble.className = 'msg-bubble is-md';
+                w.appendChild(streamBubble); streamRow.appendChild(av); streamRow.appendChild(w);
+                document.getElementById('messages-list')?.appendChild(streamRow);
+              }
+              streamedText += chunk;
+              MarkdownRenderer.render(streamBubble, streamedText);
+              if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+            },
+            onMeta: (m) => { meta = m || {}; }
+          });
+          if (reply && !reply.grounded && meta.grounded) reply.grounded = true;
+        } else {
+          reply = await CairoEngine.respond(text, convo, sendImages);
+        }
+
+        if (reply && reply.text) {
+          Conversations.addMessage(convo.id, 'assistant', reply.text, reply.action || null, reply.followUps || null, {
+            provider: reply.provider || null,
+            grounded: Boolean(reply.grounded),
+            isError: Boolean(reply.isError)
+          });
+        }
       } catch (err) {
-        console.error('[CairoEngine]', err);
-        Conversations.addMessage(convo.id, 'assistant', 'Hit a small snag locally — mind trying that again?');
+        if (err?.name === 'AbortError') {
+          Toast.show('Generation stopped.');
+        } else {
+          console.error('[CairoEngine]', err);
+          Conversations.addMessage(convo.id, 'assistant', err?.message ? `Couldn't reach live Cairo (${err.message}).` : 'Hit a connection snag — tap Retry to try again.', null, null, { isError: true });
+        }
       } finally {
+        if (streamRow) streamRow.remove();
         if (indicator) indicator.hidden = true;
+        this.activeController = null;
         this.isSending = false;
+        this.setSendButtonStop(false);
         this.renderChat();
         this.renderSidebar();
+        this.maybeAutoTitle(convo);
+        if (raw) this.maybeAutoMemory(raw);
+      }
+    },
+
+    async maybeAutoTitle(convo) {
+      if (!convo || convo.titleLocked) return;
+      const userMsgs = convo.messages.filter((m) => m.role === 'user');
+      if (!userMsgs.length) return;
+      const firstUser = userMsgs[0].content.trim();
+      const isGreetingOnly = /^(yo|hi|hey|hello|awe|howzit|sup|wassup|what'?s up)[!.\s]*$/i.test(firstUser);
+      const shouldRun = (!convo.autoTitled && userMsgs.length === 1 && !isGreetingOnly) ||
+                        (!convo.autoTitled && userMsgs.length === 2 && isGreetingOnly);
+      if (!shouldRun) return;
+      if (!Preferences.data?.onlineMode || !LiveProvider.cleanUrl(Preferences.data?.apiEndpoint)) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      const smart = await LiveProvider.generateTitle(convo.messages);
+      if (smart && Conversations.applyAutoTitle(convo.id, smart)) {
+        this.renderSidebar();
+        if (Navigation.currentView === 'chat' && Conversations.activeId === convo.id) {
+          const titleEl = document.getElementById('topbar-title');
+          if (titleEl) titleEl.textContent = convo.title;
+        } else if (Navigation.currentView === 'history') {
+          this.renderHistory();
+        }
       }
     },
 
@@ -2380,7 +2756,7 @@
     ALLOWED: new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']),
     MAX_COUNT: 3,
     MAX_RAW_BYTES: 12 * 1024 * 1024,
-    MAX_EDGE: 1280,
+    MAX_EDGE: 1600,
     THUMB_EDGE: 240,
     queues: { home: [], chat: [] },
 
@@ -2417,6 +2793,8 @@
             const canvas = document.createElement('canvas');
             canvas.width = width; canvas.height = height;
             const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
             ctx.drawImage(img, 0, 0, width, height);
             const dataUrl = canvas.toDataURL('image/jpeg', quality);
             resolve(dataUrl);
@@ -2443,8 +2821,8 @@
           continue;
         }
         try {
-          const fullDataUrl = await this.compressImage(file, this.MAX_EDGE, 0.82);
-          const thumbUrl = await this.compressImage(file, this.THUMB_EDGE, 0.65);
+          const fullDataUrl = await this.compressImage(file, this.MAX_EDGE, 0.88);
+          const thumbUrl = await this.compressImage(file, this.THUMB_EDGE, 0.55);
           const base64 = fullDataUrl.split(',')[1] || '';
           q.push({
             id: Utils.generateId('att'),
@@ -2523,6 +2901,102 @@
         return { ok: false, message: 'Could not reach that URL. Check the link and your internet.' };
       }
     },
+    async extractMemory(input) {
+      const endpoint = this.cleanUrl(Preferences.data?.apiEndpoint);
+      if (!endpoint) return '';
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'memory', input })
+        });
+        if (!res.ok) return '';
+        const data = await res.json().catch(() => ({}));
+        return data?.ok && typeof data.memory === 'string' ? data.memory.trim() : '';
+      } catch (_) { return ''; }
+    },
+    async streamMessage({ input, history, memory, relatedChats, preferences, images, signal, onDelta, onMeta }) {
+      const endpoint = this.cleanUrl(preferences?.apiEndpoint);
+      if (!endpoint) throw new Error('No endpoint configured.');
+      const payload = {
+        stream: true,
+        input,
+        responseStyle: this.inferResponseStyle(input),
+        preferredProvider: preferences.preferredProvider || 'auto',
+        history: (Array.isArray(history) ? history : []).slice(-16).map((m) => ({ role: m.role, content: String(m.content || m.text || '') })),
+        memory: (Array.isArray(memory) ? memory : []).slice(0, 30).map((m) => (typeof m === 'string' ? m : m?.text)).filter(Boolean),
+        relatedChats: Array.isArray(relatedChats) ? relatedChats : [],
+        preferences: { displayName: preferences.displayName || '' },
+        images: Array.isArray(images) ? images : []
+      };
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || `HTTP ${res.status}`);
+      }
+      const ctype = res.headers.get('content-type') || '';
+      if (!ctype.includes('text/event-stream') || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        if (!data?.text) throw new Error(data?.error || 'Empty response');
+        return { text: data.text, provider: data.provider || null, grounded: Boolean(data.grounded) };
+      }
+
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      let full = '';
+      let meta = {};
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const raw = trimmed.slice(5).trim();
+          if (!raw) continue;
+          let evt;
+          try { evt = JSON.parse(raw); } catch (_) { continue; }
+          if (evt.type === 'meta') { meta = evt; if (typeof onMeta === 'function') onMeta(evt); }
+          else if (evt.type === 'delta' && evt.text) { full += evt.text; if (typeof onDelta === 'function') onDelta(evt.text); }
+          else if (evt.type === 'done') { return { text: evt.text || full, provider: evt.provider || meta.provider || null, grounded: Boolean(evt.grounded || meta.grounded) }; }
+          else if (evt.type === 'error') { throw new Error(evt.error || 'Stream error'); }
+        }
+      }
+      if (!full.trim()) throw new Error('Empty response');
+      return { text: full.trim(), provider: meta.provider || null, grounded: Boolean(meta.grounded) };
+    },
+    async generateTitle(history) {
+      const endpoint = this.cleanUrl(Preferences.data?.apiEndpoint);
+      if (!endpoint) return '';
+      const cleanHistory = (Array.isArray(history) ? history : [])
+        .slice(0, 4)
+        .map((m) => ({ role: m.role, content: String(m.content || m.text || '').slice(0, 260) }));
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'title', history: cleanHistory }),
+          signal: ctrl.signal
+        });
+        clearTimeout(timer);
+        if (!res.ok) return '';
+        const data = await res.json().catch(() => ({}));
+        return data?.ok && typeof data.title === 'string' ? data.title.trim() : '';
+      } catch (_) {
+        clearTimeout(timer);
+        return '';
+      }
+    },
     createAdapter() {
       return {
         async sendMessage({ input, history, memory, preferences, images }) {
@@ -2572,7 +3046,7 @@
 
   const App = {
     init() {
-      ErrorHandler.init(); Modal.init(); Preferences.load(); MemoryStore.load(); Conversations.load();
+      ErrorHandler.init(); Modal.init(); Lightbox.init(); Preferences.load(); MemoryStore.load(); Conversations.load();
       Navigation.init(); NetworkStatus.init(); ToolsController.init(); SettingsController.init(); VoiceInput.init(); AttachmentManager.init();
 
       document.getElementById('sidebar-new-chat-btn')?.addEventListener('click', () => { Views.startNewChat(); Navigation.closeSidebar(); });
@@ -2598,6 +3072,17 @@
       Splash.play();
 
       CairoEngine.registerProvider(LiveProvider.createAdapter());
+      const scrollEl = document.getElementById('messages-scroll');
+      const jumpBtn = document.getElementById('scroll-bottom-btn');
+      if (scrollEl && jumpBtn) {
+        scrollEl.addEventListener('scroll', () => {
+          const dist = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+          jumpBtn.hidden = dist < 180;
+        });
+        jumpBtn.addEventListener('click', () => {
+          scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: 'smooth' });
+        });
+      }
 
       window.CairoPlatform = Object.freeze({
         name: Config.platform, studio: Config.studio, creator: Config.creator,
