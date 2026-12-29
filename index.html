@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Cairo — personal assistant by Sibonelo Kheswa, K-Apps Studio & K-Intelligence. Clean, mobile-first, offline-ready.">
+  <meta name="theme-color" content="#06120e">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230b2018'/%3E%3Ccircle cx='32' cy='32' r='23' fill='none' stroke='%234cd99a' stroke-width='2.2' opacity='0.5'/%3E%3Crect x='14' y='26' width='4.5' height='12' rx='2.25' fill='%234cd99a'/%3E%3Crect x='22' y='19' width='4.5' height='26' rx='2.25' fill='%234cd99a'/%3E%3Crect x='29.75' y='13' width='4.5' height='38' rx='2.25' fill='%234cd99a'/%3E%3Crect x='37.5' y='20' width='4.5' height='24' rx='2.25' fill='%234cd99a'/%3E%3Crect x='45.5' y='26' width='4.5' height='12' rx='2.25' fill='%234cd99a'/%3E%3C/svg%3E">
+  <title>Cairo — K-Intelligence</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Flagship Drop → Ripple → Cairo Waveform Assembly Launch Screen -->
+  <div class="splash-screen" id="splash-screen" role="presentation" aria-hidden="false">
+    <div class="splash-ambient" aria-hidden="true"></div>
+    <div class="splash-content">
+      <div class="splash-stage" aria-hidden="true">
+        <!-- Falling droplet -->
+        <span class="splash-drop"></span>
+        <!-- Expanding impact ripples -->
+        <span class="splash-ripple r1"></span>
+        <span class="splash-ripple r2"></span>
+        <span class="splash-ripple r3"></span>
+        <!-- Subtle circular emblem ring -->
+        <span class="splash-emblem-ring"></span>
+        <!-- Assembling Cairo 5-bar waveform -->
+        <div class="cairo-logo-anim">
+          <span class="bar b1"></span>
+          <span class="bar b2"></span>
+          <span class="bar b3"></span>
+          <span class="bar b4"></span>
+          <span class="bar b5"></span>
+        </div>
+      </div>
+      <div class="splash-wordmark">CAIRO</div>
+      <div class="splash-sub">by K-INTELLIGENCE</div>
+      <div class="splash-skip-hint">Tap anywhere to skip</div>
+    </div>
+  </div>
+
+  <div class="app-shell" id="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Quiet Slide-Out Navigation Drawer -->
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="sidebar-header">
+        <button class="brand-lockup" id="brand-home-btn" type="button" aria-label="Go to Cairo Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 28" width="22" height="17" fill="none">
+              <rect x="2" y="10" width="4" height="8" rx="2" fill="currentColor"/>
+              <rect x="9" y="5" width="4" height="18" rx="2" fill="currentColor"/>
+              <rect x="16" y="2" width="4" height="24" rx="2" fill="currentColor"/>
+              <rect x="23" y="6" width="4" height="16" rx="2" fill="currentColor"/>
+              <rect x="30" y="10" width="4" height="8" rx="2" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">CAIRO</span>
+            <span class="brand-sub">K-INTELLIGENCE</span>
+          </span>
+        </button>
+        <button class="icon-btn sidebar-close-btn" id="sidebar-close-btn" type="button" aria-label="Close menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <button class="btn btn-primary new-chat-btn" id="sidebar-new-chat-btn" type="button">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>New chat</span>
+      </button>
+
+      <!-- Recent Chats -->
+      <div class="sidebar-recent">
+        <div class="sidebar-section-row">
+          <span class="sidebar-section-label">Recent</span>
+          <button class="sidebar-link-mini" type="button" data-view-trigger="history">All</button>
+        </div>
+        <div class="recent-list" id="sidebar-recent-list">
+          <p class="recent-empty">No chats yet.</p>
+        </div>
+      </div>
+
+      <!-- Quiet Secondary Navigation -->
+      <nav class="nav-list" aria-label="Application sections">
+        <button class="nav-item" type="button" data-view="history">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+          <span>Chat History</span>
+          <span class="nav-badge" id="history-count-badge">0</span>
+        </button>
+        <button class="nav-item" type="button" data-view="tools">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Tools</span>
+        </button>
+        <button class="nav-item" type="button" data-view="settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Settings</span>
+        </button>
+        <button class="nav-item" type="button" data-view="about">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><circle cx="12" cy="8" r="0.7" fill="currentColor"/></svg>
+          <span>About</span>
+        </button>
+      </nav>
+
+      <!-- Subtle Footer -->
+      <div class="sidebar-footer">
+        <div class="status-label" id="sidebar-status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="sidebar-status-text">Offline Premium · v1.0</span>
+        </div>
+        <button class="icon-btn" id="quick-theme-btn" type="button" aria-label="Toggle theme" title="Toggle light or dark theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Area -->
+    <div class="main-area">
+      <!-- Minimal Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Open menu">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <button class="topbar-title-btn" id="topbar-title-btn" type="button" aria-label="Cairo Home">
+            <span class="topbar-title" id="topbar-title">Cairo</span>
+          </button>
+        </div>
+        <div class="topbar-right">
+          <button class="icon-btn" id="topbar-rename-btn" type="button" aria-label="Rename chat" title="Rename chat" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4z"/></svg>
+          </button>
+          <button class="icon-btn" id="topbar-new-chat-btn" type="button" aria-label="New chat" title="New chat">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Lightweight Offline Alert (only shown when disconnected) -->
+      <div class="offline-alert" id="offline-alert" role="status" hidden>
+        <span class="offline-dot" aria-hidden="true"></span>
+        <span>You're offline — connect for live features, or keep using Offline Mode.</span>
+        <button class="offline-dismiss" id="offline-dismiss-btn" type="button" aria-label="Dismiss offline notice">✕</button>
+      </div>
+
+      <!-- Views Container -->
+      <main class="view-container" id="view-container">
+
+        <!-- HOME VIEW (Clean Gemini / ChatGPT style) -->
+        <section class="view is-active" id="view-home" aria-label="Home">
+          <div class="home-stage">
+            <div class="home-center">
+              <button class="home-logo-mark" id="home-logo-mark" type="button" title="Replay intro animation" aria-label="Replay Cairo intro animation">
+                <span class="home-emblem-ring" aria-hidden="true"></span>
+                <svg viewBox="0 0 40 30" width="38" height="28" fill="none" aria-hidden="true">
+                  <rect x="2" y="10" width="4.5" height="10" rx="2.25" fill="currentColor"/>
+                  <rect x="10" y="5" width="4.5" height="20" rx="2.25" fill="currentColor"/>
+                  <rect x="17.75" y="1" width="4.5" height="28" rx="2.25" fill="currentColor"/>
+                  <rect x="25.5" y="6" width="4.5" height="18" rx="2.25" fill="currentColor"/>
+                  <rect x="33.5" y="10" width="4.5" height="10" rx="2.25" fill="currentColor"/>
+                </svg>
+              </button>
+              <h1 class="home-greeting" id="home-greeting-title">What can I help with?</h1>
+              <div class="chips-row" id="home-chips">
+                <button class="chip-btn" type="button" data-prompt="Yo what's gwan">Say hi</button>
+                <button class="chip-btn" type="button" data-prompt="Who made you?">Who made you?</button>
+                <button class="chip-btn" type="button" data-prompt="What's my battery?">Battery check</button>
+                <button class="chip-btn" type="button" data-prompt="When is 1 January?">New Year countdown</button>
+                <button class="chip-btn" type="button" data-open-tool="calculator">Calculator</button>
+              </div>
+            </div>
+
+            <!-- Floating Pill Composer -->
+            <div class="composer-dock">
+              <div class="inline-error" id="home-input-error" role="alert" hidden></div>
+              <form class="pill-composer" id="home-composer" novalidate>
+                <textarea
+                  id="home-input"
+                  rows="1"
+                  placeholder="Ask Cairo anything..."
+                  aria-label="Message Cairo"
+                  maxlength="4000"
+                ></textarea>
+                <button class="mic-btn" id="home-mic-btn" type="button" data-voice-target="home-input" aria-label="Voice input" aria-pressed="false" title="Voice input">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                </button>
+                <button class="send-btn" id="home-send-btn" type="submit" aria-label="Send message">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+                </button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- CHAT VIEW -->
+        <section class="view" id="view-chat" aria-label="Conversation">
+          <div class="chat-layout">
+            <div class="messages-scroll" id="messages-scroll" role="log" aria-live="polite">
+              <div class="messages-list" id="messages-list"></div>
+              <div class="thinking-row" id="typing-indicator" hidden aria-label="Cairo is thinking">
+                <div class="cairo-thinking-wave" aria-hidden="true">
+                  <span class="bar b1"></span>
+                  <span class="bar b2"></span>
+                  <span class="bar b3"></span>
+                  <span class="bar b4"></span>
+                  <span class="bar b5"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="composer-dock">
+              <div class="inline-error" id="chat-input-error" role="alert" hidden></div>
+              <form class="pill-composer" id="chat-composer" novalidate>
+                <textarea
+                  id="chat-input"
+                  rows="1"
+                  placeholder="Message Cairo..."
+                  aria-label="Message Cairo"
+                  maxlength="4000"
+                ></textarea>
+                <button class="mic-btn" id="chat-mic-btn" type="button" data-voice-target="chat-input" aria-label="Voice input" aria-pressed="false" title="Voice input">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                </button>
+                <button class="send-btn" id="chat-send-btn" type="submit" aria-label="Send message">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+                </button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- CHAT HISTORY VIEW -->
+        <section class="view" id="view-history" aria-label="Chat History">
+          <div class="page-inner">
+            <div class="page-header">
+              <div>
+                <h2 class="page-title">Chat History</h2>
+                <p class="page-desc">Saved privately in this browser.</p>
+              </div>
+              <button class="btn btn-danger-outline" id="history-clear-all-btn" type="button">Clear All</button>
+            </div>
+
+            <div class="search-bar">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="search" id="history-search-input" placeholder="Search chats..." aria-label="Search conversations">
+            </div>
+
+            <div class="history-list" id="history-list"></div>
+          </div>
+        </section>
+
+        <!-- TOOLS VIEW -->
+        <section class="view" id="view-tools" aria-label="Tools">
+          <div class="page-inner">
+            <div class="page-header">
+              <div>
+                <h2 class="page-title">Tools</h2>
+                <p class="page-desc">Fast offline utilities — no internet required.</p>
+              </div>
+            </div>
+
+            <div class="tool-tabs" role="tablist" aria-label="Utility tools">
+              <button class="tool-tab is-active" role="tab" aria-selected="true" type="button" data-tool-tab="calculator">Calculator</button>
+              <button class="tool-tab" role="tab" aria-selected="false" type="button" data-tool-tab="percentage">Percentage</button>
+              <button class="tool-tab" role="tab" aria-selected="false" type="button" data-tool-tab="units">Units</button>
+              <button class="tool-tab" role="tab" aria-selected="false" type="button" data-tool-tab="datetime">Date &amp; Time</button>
+              <button class="tool-tab" role="tab" aria-selected="false" type="button" data-tool-tab="text">Draft Check</button>
+            </div>
+
+            <!-- Basic Calculator -->
+            <div class="tool-panel is-active" id="tool-panel-calculator" role="tabpanel">
+              <div class="card calc-card">
+                <div class="calc-display">
+                  <div class="calc-expression" id="calc-expression">0</div>
+                  <div class="calc-result" id="calc-result">0</div>
+                </div>
+                <div class="inline-error" id="calc-error" role="alert" hidden></div>
+                <div class="calc-keypad" id="calc-keypad">
+                  <button class="calc-key key-muted" type="button" data-calc="C">C</button>
+                  <button class="calc-key key-muted" type="button" data-calc="(">(</button>
+                  <button class="calc-key key-muted" type="button" data-calc=")">)</button>
+                  <button class="calc-key key-op" type="button" data-calc="/">÷</button>
+
+                  <button class="calc-key" type="button" data-calc="7">7</button>
+                  <button class="calc-key" type="button" data-calc="8">8</button>
+                  <button class="calc-key" type="button" data-calc="9">9</button>
+                  <button class="calc-key key-op" type="button" data-calc="*">×</button>
+
+                  <button class="calc-key" type="button" data-calc="4">4</button>
+                  <button class="calc-key" type="button" data-calc="5">5</button>
+                  <button class="calc-key" type="button" data-calc="6">6</button>
+                  <button class="calc-key key-op" type="button" data-calc="-">−</button>
+
+                  <button class="calc-key" type="button" data-calc="1">1</button>
+                  <button class="calc-key" type="button" data-calc="2">2</button>
+                  <button class="calc-key" type="button" data-calc="3">3</button>
+                  <button class="calc-key key-op" type="button" data-calc="+">+</button>
+
+                  <button class="calc-key" type="button" data-calc="0">0</button>
+                  <button class="calc-key" type="button" data-calc=".">.</button>
+                  <button class="calc-key key-muted" type="button" data-calc="BS" aria-label="Backspace">⌫</button>
+                  <button class="calc-key key-equals" type="button" data-calc="=">=</button>
+                </div>
+                <div class="calc-history-wrap">
+                  <div class="calc-history-header">
+                    <span>Recent</span>
+                    <button class="text-link-btn" id="calc-clear-history" type="button">Clear</button>
+                  </div>
+                  <div class="calc-history-list" id="calc-history-list">
+                    <p class="muted-note">No calculations yet.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Percentage Calculator -->
+            <div class="tool-panel" id="tool-panel-percentage" role="tabpanel">
+              <div class="tool-grid-3">
+                <div class="card">
+                  <h3 class="card-title">X% of Y</h3>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Percent (%)</span>
+                      <input type="number" id="pct1-percent" value="15" step="any">
+                    </label>
+                    <label class="field">
+                      <span>Value</span>
+                      <input type="number" id="pct1-value" value="240" step="any">
+                    </label>
+                  </div>
+                  <div class="result-box">
+                    <span class="result-label">Result</span>
+                    <strong class="result-value" id="pct1-result">36</strong>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <h3 class="card-title">X is what % of Y?</h3>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Part</span>
+                      <input type="number" id="pct2-part" value="45" step="any">
+                    </label>
+                    <label class="field">
+                      <span>Whole</span>
+                      <input type="number" id="pct2-whole" value="180" step="any">
+                    </label>
+                  </div>
+                  <div class="result-box">
+                    <span class="result-label">Percentage</span>
+                    <strong class="result-value" id="pct2-result">25%</strong>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <h3 class="card-title">% Change</h3>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>From</span>
+                      <input type="number" id="pct3-from" value="120" step="any">
+                    </label>
+                    <label class="field">
+                      <span>To</span>
+                      <input type="number" id="pct3-to" value="156" step="any">
+                    </label>
+                  </div>
+                  <div class="result-box">
+                    <span class="result-label">Change</span>
+                    <strong class="result-value" id="pct3-result">+30%</strong>
+                  </div>
+                </div>
+              </div>
+              <div class="tool-actions-row">
+                <button class="btn btn-secondary" id="pct-send-chat-btn" type="button">Ask in chat</button>
+              </div>
+            </div>
+
+            <!-- Unit Converter -->
+            <div class="tool-panel" id="tool-panel-units" role="tabpanel">
+              <div class="card">
+                <div class="field">
+                  <span>Category</span>
+                  <select id="unit-category">
+                    <option value="length">Length</option>
+                    <option value="weight">Weight / Mass</option>
+                    <option value="temperature">Temperature</option>
+                    <option value="data">Data Storage</option>
+                    <option value="speed">Speed</option>
+                    <option value="time">Time</option>
+                  </select>
+                </div>
+
+                <div class="unit-converter-grid">
+                  <label class="field">
+                    <span>Value</span>
+                    <input type="number" id="unit-input" value="10" step="any">
+                  </label>
+                  <label class="field">
+                    <span>From</span>
+                    <select id="unit-from"></select>
+                  </label>
+                  <button class="btn btn-secondary unit-swap-btn" id="unit-swap-btn" type="button" aria-label="Swap units" title="Swap units">⇄</button>
+                  <label class="field">
+                    <span>To</span>
+                    <select id="unit-to"></select>
+                  </label>
+                </div>
+
+                <div class="result-box result-box-lg">
+                  <span class="result-label">Result</span>
+                  <strong class="result-value" id="unit-result">6.2137 mi</strong>
+                </div>
+
+                <div class="tool-actions-row">
+                  <button class="btn btn-secondary" id="unit-copy-btn" type="button">Copy</button>
+                  <button class="btn btn-secondary" id="unit-send-chat-btn" type="button">Ask in chat</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Date & Time Utilities -->
+            <div class="tool-panel" id="tool-panel-datetime" role="tabpanel">
+              <div class="tool-grid-2">
+                <div class="card">
+                  <h3 class="card-title">Local Clock</h3>
+                  <div class="clock-display" id="live-clock">--:--:--</div>
+                  <div class="clock-date" id="live-date">—</div>
+                  <div class="clock-tz" id="live-tz">—</div>
+                </div>
+
+                <div class="card">
+                  <h3 class="card-title">Date Difference</h3>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Start</span>
+                      <input type="date" id="dt-start">
+                    </label>
+                    <label class="field">
+                      <span>End</span>
+                      <input type="date" id="dt-end">
+                    </label>
+                  </div>
+                  <div class="result-box">
+                    <span class="result-label">Difference</span>
+                    <strong class="result-value" id="dt-diff-result">—</strong>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <h3 class="card-title">Add / Subtract Days</h3>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Base Date</span>
+                      <input type="date" id="dt-base">
+                    </label>
+                    <label class="field">
+                      <span>Days</span>
+                      <input type="number" id="dt-offset" value="14" step="1">
+                    </label>
+                  </div>
+                  <div class="result-box">
+                    <span class="result-label">Result</span>
+                    <strong class="result-value" id="dt-offset-result">—</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Text Utilities -->
+            <div class="tool-panel" id="tool-panel-text" role="tabpanel">
+              <div class="card">
+                <label class="field">
+                  <span>Draft Check</span>
+                  <textarea id="text-tool-input" rows="6" placeholder="Paste or type your essay, message, or draft here..."></textarea>
+                </label>
+
+                <div class="stats-grid" id="text-stats">
+                  <div class="stat-item"><span class="stat-num" id="stat-words">0</span><span class="stat-lbl">Words</span></div>
+                  <div class="stat-item"><span class="stat-num" id="stat-chars">0</span><span class="stat-lbl">Chars</span></div>
+                  <div class="stat-item"><span class="stat-num" id="stat-chars-no-space">0</span><span class="stat-lbl">No Spaces</span></div>
+                  <div class="stat-item"><span class="stat-num" id="stat-sentences">0</span><span class="stat-lbl">Sentences</span></div>
+                  <div class="stat-item"><span class="stat-num" id="stat-lines">0</span><span class="stat-lbl">Lines</span></div>
+                  <div class="stat-item"><span class="stat-num" id="stat-read">0 min</span><span class="stat-lbl">Read</span></div>
+                </div>
+
+                <div class="tool-btn-group">
+                  <button class="btn btn-secondary" type="button" data-text-op="upper">UPPER</button>
+                  <button class="btn btn-secondary" type="button" data-text-op="lower">lower</button>
+                  <button class="btn btn-secondary" type="button" data-text-op="title">Title</button>
+                  <button class="btn btn-secondary" type="button" data-text-op="sentence">Sentence</button>
+                  <button class="btn btn-secondary" type="button" data-text-op="trim">Clean Spaces</button>
+                  <button class="btn btn-secondary" type="button" data-text-op="reverse">Reverse</button>
+                  <button class="btn btn-secondary" type="button" data-text-op="copy">Copy</button>
+                  <button class="btn btn-danger-outline" type="button" data-text-op="clear">Clear</button>
+                </div>
+
+                <div class="draft-check-panel" id="draft-check-panel" aria-live="polite">
+                  <div class="draft-check-head">
+                    <div class="draft-check-title-wrap">
+                      <span class="draft-check-title">Error &amp; Typo Check</span>
+                      <span class="draft-check-count" id="draft-check-count">Paste text to scan</span>
+                    </div>
+                    <button class="btn btn-primary draft-fix-all-btn" id="draft-fix-all" type="button" hidden>Fix All</button>
+                  </div>
+                  <div class="draft-check-list" id="draft-check-list">
+                    <p class="draft-check-empty">Offline scan catches common typos, repeated words, spacing, capitalization, and unclosed brackets with exact line numbers.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SETTINGS VIEW -->
+        <section class="view" id="view-settings" aria-label="Settings">
+          <div class="page-inner">
+            <div class="page-header">
+              <div>
+                <h2 class="page-title">Settings</h2>
+                <p class="page-desc">Appearance, personalisation, memory, and local data.</p>
+              </div>
+            </div>
+
+            <div class="settings-grid">
+              <div class="card">
+                <h3 class="card-title">Appearance</h3>
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-label">Theme</div>
+                    <div class="setting-help">Switch between Dark and Light mode.</div>
+                  </div>
+                  <div class="segmented" role="group" aria-label="Theme selector">
+                    <button class="seg-btn is-active" type="button" data-theme-choice="dark">Dark</button>
+                    <button class="seg-btn" type="button" data-theme-choice="light">Light</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <h3 class="card-title">Profile</h3>
+                <form id="profile-form" class="setting-form">
+                  <label class="field">
+                    <span>Your name</span>
+                    <input type="text" id="setting-display-name" placeholder="e.g. Alex" maxlength="40">
+                  </label>
+                  <div class="setting-form-actions">
+                    <button class="btn btn-primary" type="submit">Save</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="card">
+                <h3 class="card-title">AI Connection</h3>
+                <label class="toggle-row">
+                  <span>
+                    <span class="setting-label">Online responses</span>
+                    <span class="setting-help">Automatically falls back to offline mode when disconnected.</span>
+                  </span>
+                  <input type="checkbox" id="pref-online-mode" checked>
+                </label>
+                <form id="api-connection-form" class="setting-form" style="margin-top:12px;">
+                  <label class="field">
+                    <span>Endpoint URL</span>
+                    <input type="url" id="setting-api-endpoint" placeholder="https://cairo-api.yourname.workers.dev" autocomplete="off">
+                  </label>
+                  <div class="setting-help" id="api-status-label" style="margin-top:6px;">Not connected — using offline mode.</div>
+                  <div class="setting-form-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                    <button class="btn btn-primary" type="submit">Save &amp; Test</button>
+                    <button class="btn btn-secondary" type="button" id="api-clear-btn">Clear</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="card">
+                <h3 class="card-title">Chat Preferences</h3>
+                <label class="toggle-row">
+                  <span>
+                    <span class="setting-label">Send on Enter</span>
+                    <span class="setting-help">Shift + Enter adds a new line.</span>
+                  </span>
+                  <input type="checkbox" id="pref-enter-send" checked>
+                </label>
+                <label class="toggle-row">
+                  <span>
+                    <span class="setting-label">Show timestamps</span>
+                    <span class="setting-help">Show time under each message.</span>
+                  </span>
+                  <input type="checkbox" id="pref-timestamps">
+                </label>
+                <label class="toggle-row">
+                  <span>
+                    <span class="setting-label">Compact messages</span>
+                    <span class="setting-help">Tighter spacing between bubbles.</span>
+                  </span>
+                  <input type="checkbox" id="pref-compact">
+                </label>
+              </div>
+
+              <div class="card">
+                <div class="card-header-row">
+                  <h3 class="card-title">Local Memory</h3>
+                  <span class="pill-tag">Browser-only</span>
+                </div>
+                <p class="setting-help memory-disclaimer">
+                  Simple notes stored privately in this browser, separate from chat history.
+                </p>
+                <label class="toggle-row">
+                  <span>
+                    <span class="setting-label">Use memory notes</span>
+                    <span class="setting-help">Let Cairo reference these notes locally.</span>
+                  </span>
+                  <input type="checkbox" id="pref-memory-enabled" checked>
+                </label>
+
+                <form id="memory-form" class="memory-add-row">
+                  <input type="text" id="memory-input" placeholder="Add a note (e.g. Keep answers short)" maxlength="200">
+                  <button class="btn btn-secondary" type="submit">Add</button>
+                </form>
+                <div class="memory-list" id="memory-list"></div>
+              </div>
+
+              <div class="card">
+                <h3 class="card-title">Data</h3>
+                <p class="setting-help">Stored locally in your browser — nothing leaves your device.</p>
+                <div class="data-actions-grid">
+                  <button class="btn btn-secondary" id="export-data-btn" type="button">Export Backup</button>
+                  <label class="btn btn-secondary file-label">
+                    Import Backup
+                    <input type="file" id="import-data-input" accept="application/json,.json" hidden>
+                  </label>
+                  <button class="btn btn-danger-outline" id="settings-clear-history-btn" type="button">Clear History</button>
+                  <button class="btn btn-danger" id="settings-reset-all-btn" type="button">Reset All Data</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <h3 class="card-title">App Info</h3>
+                <dl class="info-dl">
+                  <div><dt>Platform</dt><dd>K-Intelligence</dd></div>
+                  <div><dt>Studio</dt><dd>K-Apps Studio</dd></div>
+                  <div><dt>Creator</dt><dd>Sibonelo Kheswa</dd></div>
+                  <div><dt>Assistant</dt><dd>Cairo v1.0.0</dd></div>
+                  <div><dt>Mode</dt><dd>Offline Premium</dd></div>
+                  <div><dt>Storage</dt><dd id="storage-usage-label">Calculating...</dd></div>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ABOUT VIEW -->
+        <section class="view" id="view-about" aria-label="About K-Intelligence">
+          <div class="page-inner">
+            <div class="about-hero">
+              <button class="about-logo-btn" id="replay-splash-btn" type="button" title="Replay intro animation" aria-label="Replay Cairo intro animation">
+                <span class="home-logo-mark is-static" aria-hidden="true">
+                  <span class="home-emblem-ring"></span>
+                  <svg viewBox="0 0 40 30" width="38" height="28" fill="none">
+                    <rect x="2" y="10" width="4.5" height="10" rx="2.25" fill="currentColor"/>
+                    <rect x="10" y="5" width="4.5" height="20" rx="2.25" fill="currentColor"/>
+                    <rect x="17.75" y="1" width="4.5" height="28" rx="2.25" fill="currentColor"/>
+                    <rect x="25.5" y="6" width="4.5" height="18" rx="2.25" fill="currentColor"/>
+                    <rect x="33.5" y="10" width="4.5" height="10" rx="2.25" fill="currentColor"/>
+                  </svg>
+                </span>
+              </button>
+              <div class="hero-kicker">K-APPS STUDIO PRESENTS</div>
+              <h2 class="about-title">CAIRO</h2>
+              <p class="about-sub">K-Intelligence · Intelligence that feels natural.</p>
+              <button class="text-link-btn" id="replay-splash-link" type="button">Replay intro animation</button>
+            </div>
+
+            <div class="settings-grid">
+              <div class="card">
+                <h3 class="card-title">Built by K-Apps Studio</h3>
+                <p class="prose-text">
+                  Cairo is created by <strong>K-Apps Studio</strong> on the <strong>K-Intelligence</strong> platform—focused on clean, fast, and natural personal AI experiences that work across phones, tablets, laptops, and large displays.
+                </p>
+              </div>
+
+              <div class="card">
+                <h3 class="card-title">Private &amp; Built for Speed</h3>
+                <p class="prose-text">
+                  Version 1.0 runs privately right inside your browser—with smart chat, quick and word math, live voice input, device battery checks, dates and holidays, saved notes, and five built-in utilities including Draft Check. Your chats, notes, and settings stay on your device.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Accessible In-Page Modal -->
+  <div class="modal-overlay" id="modal-overlay" hidden aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-title">Confirm</h3>
+        <button class="icon-btn" id="modal-close-btn" type="button" aria-label="Close dialog">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
