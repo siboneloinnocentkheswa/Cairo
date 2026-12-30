@@ -179,6 +179,8 @@
     }
   };
 
+  const SessionImages = new Map();
+
   const Lightbox = {
     overlay: null, img: null,
     init() {
@@ -1557,7 +1559,7 @@
             img.src = att.previewUrl;
             img.alt = att.name || 'Attached image';
             img.classList.add('msg-thumb');
-            img.addEventListener('click', () => Lightbox.open(att.previewUrl, img.alt));
+            img.addEventListener('click', () => Lightbox.open((att.id && SessionImages.get(att.id)) || att.previewUrl, img.alt));
             attGrid.appendChild(img);
           });
           if (attGrid.childNodes.length) wrap.appendChild(attGrid);
@@ -1844,7 +1846,7 @@
 
       let convo = source === 'home' ? null : Conversations.getActive();
       if (!convo) convo = Conversations.create(raw || (attachments.length ? 'Image chat' : ''));
-      const storedAtts = attachments.map((a) => ({ name: a.name, mimeType: a.mimeType, previewUrl: a.thumbUrl }));
+      const storedAtts = attachments.filter((a) => a.kind !== 'file').map((a) => ({ id: a.id, name: a.name, mimeType: a.mimeType, previewUrl: a.thumbUrl }));
       Conversations.addMessage(convo.id, 'user', text, null, null, storedAtts.length ? { attachments: storedAtts } : null);
 
       if (source === 'home') {
@@ -1866,7 +1868,8 @@
       let streamRow = null;
       let streamBubble = null;
       try {
-        const sendImages = attachments.map((a) => ({ mimeType: a.mimeType, data: a.base64 }));
+        const sendImages = attachments.filter((a) => a.kind !== 'file').map((a) => ({ mimeType: a.mimeType, data: a.base64 }));
+        const sendFiles = attachments.filter((a) => a.kind === 'file').map((a) => ({ name: a.name, content: a.content }));
         const useStream = Boolean(Preferences.data?.onlineMode && LiveProvider.cleanUrl(Preferences.data?.apiEndpoint) && navigator.onLine !== false && !CairoEngine.isLocalOnlyCommand(text, sendImages.length > 0));
         let reply = null;
 
@@ -1881,6 +1884,7 @@
             relatedChats,
             preferences: Preferences.data,
             images: sendImages,
+            files: sendFiles,
             signal: this.activeController.signal,
             onDelta: (chunk) => {
               if (!streamRow) {
@@ -2757,7 +2761,7 @@
     MAX_COUNT: 3,
     MAX_RAW_BYTES: 12 * 1024 * 1024,
     MAX_EDGE: 1600,
-    THUMB_EDGE: 240,
+    THUMB_EDGE: 480,
     queues: { home: [], chat: [] },
 
     init() {
@@ -2812,8 +2816,17 @@
           Toast.show(`Maximum ${this.MAX_COUNT} images per message.`, 'error');
           break;
         }
+        const isTextFile = /\.(html|css|js|json|py|md|txt)$/i.test(file.name);
+        if (isTextFile) {
+          if (file.size > 400_000) { Toast.show(`"${file.name}" is too large (max 400 KB text/code).`, 'error'); continue; }
+          try {
+            const content = await file.text();
+            q.push({ id: Utils.generateId('file'), kind: 'file', name: file.name, content });
+          } catch (_) { Toast.show(`Could not read "${file.name}".`, 'error'); }
+          continue;
+        }
         if (!this.ALLOWED.has(file.type)) {
-          Toast.show(`Unsupported format (${file.name}). Use JPEG, PNG, WebP, or GIF.`, 'error');
+          Toast.show(`Unsupported format (${file.name}). Use images or .html/.css/.js/.json/.py/.md/.txt.`, 'error');
           continue;
         }
         if (file.size > this.MAX_RAW_BYTES) {
@@ -2822,10 +2835,13 @@
         }
         try {
           const fullDataUrl = await this.compressImage(file, this.MAX_EDGE, 0.88);
-          const thumbUrl = await this.compressImage(file, this.THUMB_EDGE, 0.55);
+          const thumbUrl = await this.compressImage(file, this.THUMB_EDGE, 0.70);
           const base64 = fullDataUrl.split(',')[1] || '';
+          const attId = Utils.generateId('att');
+          SessionImages.set(attId, fullDataUrl);
           q.push({
-            id: Utils.generateId('att'),
+            id: attId,
+            kind: 'image',
             name: file.name,
             mimeType: 'image/jpeg',
             base64,
@@ -2846,14 +2862,23 @@
       strip.hidden = q.length === 0;
       q.forEach((att) => {
         const card = document.createElement('div'); card.className = 'attach-thumb';
-        const img = document.createElement('img'); img.src = att.thumbUrl; img.alt = att.name;
+        let previewNode;
+        if (att.kind === 'file') {
+          previewNode = document.createElement('span');
+          previewNode.className = 'file-chip';
+          previewNode.textContent = `📄 ${att.name}`;
+        } else {
+          previewNode = document.createElement('img');
+          previewNode.src = att.thumbUrl;
+          previewNode.alt = att.name;
+        }
         const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'attach-remove-btn';
         rm.setAttribute('aria-label', `Remove ${att.name}`); rm.textContent = '×';
         rm.addEventListener('click', () => {
           this.queues[source] = this.queues[source].filter((x) => x.id !== att.id);
           this.render(source);
         });
-        card.append(img, rm);
+        card.append(previewNode, rm);
         strip.appendChild(card);
       });
     },
@@ -2915,7 +2940,7 @@
         return data?.ok && typeof data.memory === 'string' ? data.memory.trim() : '';
       } catch (_) { return ''; }
     },
-    async streamMessage({ input, history, memory, relatedChats, preferences, images, signal, onDelta, onMeta }) {
+    async streamMessage({ input, history, memory, relatedChats, preferences, images, files, signal, onDelta, onMeta }) {
       const endpoint = this.cleanUrl(preferences?.apiEndpoint);
       if (!endpoint) throw new Error('No endpoint configured.');
       const payload = {
@@ -2927,7 +2952,8 @@
         memory: (Array.isArray(memory) ? memory : []).slice(0, 30).map((m) => (typeof m === 'string' ? m : m?.text)).filter(Boolean),
         relatedChats: Array.isArray(relatedChats) ? relatedChats : [],
         preferences: { displayName: preferences.displayName || '' },
-        images: Array.isArray(images) ? images : []
+        images: Array.isArray(images) ? images : [],
+        files: Array.isArray(files) ? files : []
       };
       const res = await fetch(endpoint, {
         method: 'POST',
